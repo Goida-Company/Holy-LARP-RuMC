@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using Content.Client.CMU14.Lighting.Configuration;
 using Content.Shared._RMC14.Armor.ThermalCloak;
 using Content.Shared._RMC14.Entrenching;
+using Content.Shared._RMC14.Stealth; // RuMC edit
 using Content.Shared.CMU14.Lighting;
 using Content.Shared.CMU14.Yautja;
 using Content.Shared.Humanoid;
@@ -222,6 +223,7 @@ internal sealed partial class CinematicContactRenderer : IDisposable
         }
         if (!_visibility.VisibleSurface(uid, xform)
             || _entities.HasComponent<StealthComponent>(uid) || _entities.HasComponent<ThermalCloakUserComponent>(uid)
+            || _entities.TryGetComponent<EntityActiveInvisibleComponent>(uid, out var invisible) && invisible.Opacity < 0.98f // RuMC edit
             || _entities.HasComponent<CMUYautjaOpticalCloakComponent>(uid)
             || _entities.HasComponent<YautjaCloakContextHiddenComponent>(uid)
             || _entities.TryGetComponent<OccluderComponent>(uid, out var blocker) && blocker.Enabled)

@@ -1,4 +1,4 @@
-#pragma warning disable RA0002 // Sets the aim directly and inspects burst state.
+#pragma warning disable RA0002
 #nullable enable
 using System.Numerics;
 using Content.IntegrationTests.Fixtures;

@@ -104,6 +104,7 @@ public sealed class CMUWarriorLungePredictionTest : GameTest
         NetEntity netMarine = default;
         NetEntity netAction = default;
         GameTick clickTick = default;
+        CMUWarriorLungeRequest request = default!; // RuMC edit
 
         try
         {
@@ -140,7 +141,10 @@ public sealed class CMUWarriorLungePredictionTest : GameTest
                 var position = CEntMan.GetComponent<TransformComponent>(CEntMan.GetEntity(netMarine)).Coordinates;
                 clickTick = Client.System<SharedRMCLagCompensationSystem>().GetLastRealTick(null);
                 var input = new RequestPerformActionEvent(netAction, netMarine, CEntMan.GetNetCoordinates(position), clickTick);
-                CEntMan.RaisePredictiveEvent(new CMUWarriorLungeRequest(input, Client.ResolveDependency<IGameTiming>().CurTick, CEntMan.GetNetCoordinates(position)));
+                // RuMC edit start: keep the request to resend it late
+                request = new CMUWarriorLungeRequest(input, Client.ResolveDependency<IGameTiming>().CurTick, CEntMan.GetNetCoordinates(position));
+                CEntMan.RaisePredictiveEvent(request);
+                // RuMC edit end
             });
             for (var i = 0; i < Pair.SecondsToTicks(0.4f); i++)
             {
@@ -173,8 +177,10 @@ public sealed class CMUWarriorLungePredictionTest : GameTest
                 Assert.That(Server.System<PullingSystem>().TryStopPull(marine, SEntMan.GetComponent<PullableComponent>(marine), warrior), Is.True));
             await Client.WaitPost(() =>
             {
-                CEntMan.RaisePredictiveEvent(new XenoLungePredictedHitEvent(netMarine, clickTick));
-                CEntMan.RaisePredictiveEvent(new XenoLungePredictedHitEvent(netMarine, clickTick));
+                // RuMC edit start: the engine rejects events without a server subscription
+                CEntMan.RaisePredictiveEvent(request);
+                CEntMan.RaisePredictiveEvent(request);
+                // RuMC edit end
             });
             await Pair.RunSeconds(0.25f);
             await Server.WaitAssertion(() =>

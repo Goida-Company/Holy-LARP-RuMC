@@ -1,3 +1,4 @@
+using System.IO;
 using System.Linq;
 using System.Numerics;
 using Content.Client.Actions;
@@ -10,6 +11,7 @@ using Content.Shared.Movement.Pulling.Systems;
 using Content.Shared.Stunnable;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Map;
+using Robust.Shared.Network;
 using Robust.Shared.Physics.Systems;
 using Robust.Shared.Timing;
 
@@ -104,7 +106,6 @@ public sealed class CMUWarriorLungePredictionTest : GameTest
         NetEntity netMarine = default;
         NetEntity netAction = default;
         GameTick clickTick = default;
-        CMUWarriorLungeRequest request = default!; // RuMC edit
 
         try
         {
@@ -141,10 +142,7 @@ public sealed class CMUWarriorLungePredictionTest : GameTest
                 var position = CEntMan.GetComponent<TransformComponent>(CEntMan.GetEntity(netMarine)).Coordinates;
                 clickTick = Client.System<SharedRMCLagCompensationSystem>().GetLastRealTick(null);
                 var input = new RequestPerformActionEvent(netAction, netMarine, CEntMan.GetNetCoordinates(position), clickTick);
-                // RuMC edit start: keep the request to resend it late
-                request = new CMUWarriorLungeRequest(input, Client.ResolveDependency<IGameTiming>().CurTick, CEntMan.GetNetCoordinates(position));
-                CEntMan.RaisePredictiveEvent(request);
-                // RuMC edit end
+                CEntMan.RaisePredictiveEvent(new CMUWarriorLungeRequest(input, Client.ResolveDependency<IGameTiming>().CurTick, CEntMan.GetNetCoordinates(position)));
             });
             for (var i = 0; i < Pair.SecondsToTicks(0.4f); i++)
             {
@@ -175,13 +173,15 @@ public sealed class CMUWarriorLungePredictionTest : GameTest
 
             await Server.WaitAssertion(() =>
                 Assert.That(Server.System<PullingSystem>().TryStopPull(marine, SEntMan.GetComponent<PullableComponent>(marine), warrior), Is.True));
-            await Client.WaitPost(() =>
+            // The server no longer subscribes to client hit reports. Check each rejection
+            // before advancing the server, so a rejected packet cannot abort the tick.
+            for (var report = 0; report < 2; report++)
             {
-                // RuMC edit start: the engine rejects events without a server subscription
-                CEntMan.RaisePredictiveEvent(request);
-                CEntMan.RaisePredictiveEvent(request);
-                // RuMC edit end
-            });
+                await Client.WaitPost(() =>
+                    CEntMan.RaisePredictiveEvent(new XenoLungePredictedHitEvent(netMarine, clickTick)));
+                await Server.WaitAssertion(() =>
+                    Assert.Throws<InvalidDataException>(Server.ResolveDependency<INetManager>().ProcessPackets));
+            }
             await Pair.RunSeconds(0.25f);
             await Server.WaitAssertion(() =>
             {

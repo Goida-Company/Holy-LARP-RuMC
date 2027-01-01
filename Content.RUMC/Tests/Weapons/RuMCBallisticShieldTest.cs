@@ -15,7 +15,7 @@ using Content.Shared.Weapons.Ranged.Systems;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Physics.Components;
 
-namespace Content.IntegrationTests.CMU14.Weapons;
+namespace Content.IntegrationTests._RuMC14.Weapons;
 
 [TestFixture, NonParallelizable]
 public sealed class RuMCBallisticShieldTest : GameTest

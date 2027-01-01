@@ -15,7 +15,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
 
-namespace Content.IntegrationTests._RuCM.Kaban;
+namespace Content.IntegrationTests._RuMC14.Kaban;
 
 // CMU14: the same transaction scenarios run on both real providers, in disposable databases only.
 [TestFixture(false), TestFixture(true), NonParallelizable]

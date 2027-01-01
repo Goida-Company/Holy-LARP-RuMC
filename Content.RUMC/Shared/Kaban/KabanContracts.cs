@@ -53,7 +53,7 @@ public sealed record KabanItemView(Guid Id, string Kind, string Description, lon
     int Multiplier = 0, bool Flexible = false, string[]? Jobs = null, string Detail = "", int Position = 0, string OwnerName = "");
 
 [Serializable, NetSerializable]
-public sealed record KabanHistoryView(Guid Id, long At, string Description, long Amount);
+public sealed record KabanHistoryView(Guid Id, long At, string Description, long Amount, long BalanceAfter = -1);
 
 [Serializable, NetSerializable]
 public sealed record KabanAwardView(Guid Id, Guid Recipient, Guid Initiator, int Amount,

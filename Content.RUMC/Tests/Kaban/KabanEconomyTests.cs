@@ -412,6 +412,42 @@ public sealed partial class KabanEconomyTests(bool postgres)
         Assert.That(wallet.Earned, Is.EqualTo(1000));
     }
 
+    [TestCase(27, "pack3", 3)]
+    [TestCase(28, "pack5", 0)]
+    [TestCase(29, "priority3", 1)]
+    [TestCase(30, "flex5", 0)]
+    public async Task PriorityPurchaseMustFitEntireQuantityBeforeCharging(int held, string product, int added)
+    {
+        await Execute(Adjust(2000), Policy(_manager, true));
+        await using var db = Open();
+        var prices = await db.Set<KabanProduct>().ToDictionaryAsync(p => p.Id, p => p.Price);
+        for (var i = 0; i < held / 3; i++)
+            await Execute(Buy("pack3", prices["pack3"]));
+        for (var i = 0; i < held % 3; i++)
+            await Execute(Buy("priority3", prices["priority3"]));
+
+        var before = await db.Set<KabanWallet>().Select(w => w.Balance).SingleAsync();
+        var request = Buy(product, prices[product]);
+        if (added == 0)
+        {
+            var denial = Assert.ThrowsAsync<KabanDenied>(() => Execute(request));
+            Assert.That(denial!.Message, Is.EqualTo("cmu-kaban-inventory-limit"));
+        }
+        else
+        {
+            await Execute(request);
+            // A retry after filling the last slot must return the receipt without issuing more tokens.
+            await Execute(request);
+        }
+
+        var charged = added == 0 ? 0 : prices[product];
+        Assert.That(await db.Set<KabanWallet>().Select(w => w.Balance).SingleAsync(), Is.EqualTo(before - charged));
+        Assert.That(await db.Set<KabanToken>().CountAsync(), Is.EqualTo(held + added));
+        Assert.That(await db.Set<KabanToken>().CountAsync(t => t.PurchaseId == request.Operation), Is.EqualTo(added));
+        Assert.That(await db.Set<KabanPurchase>().AnyAsync(p => p.Id == request.Operation), Is.EqualTo(added > 0));
+        Assert.That(await db.Set<KabanLedger>().AnyAsync(l => l.Id == request.Operation), Is.EqualTo(added > 0));
+    }
+
     [Test]
     public async Task RequestIdsCannotBeReboundToAnotherPayloadOrAccount()
     {

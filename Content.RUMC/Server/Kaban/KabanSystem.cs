@@ -178,9 +178,13 @@ public sealed partial class KabanSystem : EntitySystem
             eui.Result("cmu-kaban-storage-unavailable", request.Operation);
             return;
         }
-        if (_busy.Contains(actor) || _last.TryGetValue(actor, out var last) && DateTime.UtcNow < last.AddMilliseconds(500))
+        var now = DateTime.UtcNow;
+        if (_busy.Contains(actor) || _last.TryGetValue(actor, out var last) && now < last.AddMilliseconds(500))
+        {
+            eui.Result("cmu-kaban-busy", request.Operation);
             return;
-        _last[actor] = DateTime.UtcNow;
+        }
+        _last[actor] = now;
         var policy = Policy(actor);
         // A disarm accepted before the round starts must stop affecting the lottery immediately,
         // even if its database transaction completes during allocation.

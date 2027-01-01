@@ -131,7 +131,7 @@ public abstract partial class ServerDbBase
                 Position: pending.FindIndex(q => q.Id == queue.Id) + 1, OwnerName: names.GetValueOrDefault(queue.UserId, "")));
         foreach (var entry in await db.Set<KabanLedger>().AsNoTracking().Where(l => l.UserId == policy.Actor)
                      .OrderByDescending(l => l.At).Take(100).ToListAsync())
-            view.History.Add(new(entry.Id, entry.At, entry.Reason, entry.Delta));
+            view.History.Add(new(entry.Id, entry.At, entry.Reason, entry.Delta, entry.Balance));
         if (policy.Manager)
         {
             foreach (var audit in await db.Set<KabanAudit>().AsNoTracking().OrderByDescending(a => a.At).Take(100).ToListAsync())

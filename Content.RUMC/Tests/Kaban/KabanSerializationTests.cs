@@ -36,7 +36,7 @@ public sealed class KabanSerializationTests
             Products = [new("priority3", 60, true, ""), new("full", 800, false, "cmu-kaban-force-blocked")],
             Items = [new(operation, "token", "", DateTime.UtcNow.Ticks, "reserved", 3, true,
                 withJobs ? ["role-a", "role-b"] : null, "detail", 3, "TestContributor")],
-            History = [new(operation, DateTime.UtcNow.Ticks, "manager-adjustment:Тест", -100)],
+            History = [new(operation, DateTime.UtcNow.Ticks, "manager-adjustment:Тест", -100, 3000000000L)],
             Awards = [new(operation, viewer, viewer, 100, "testing", "historical", "paid", [viewer], DateTime.UtcNow.Ticks)],
             Audit = [new(operation, DateTime.UtcNow.Ticks, "audit", 0)],
             Jobs = new() { ["role-a"] = "Медбрат · Колония", ["role-b"] = "Медбрат · GOVFOR" },
@@ -58,6 +58,7 @@ public sealed class KabanSerializationTests
         Assert.That(decoded.Items.Single().Position, Is.EqualTo(3));
         Assert.That(decoded.Items.Single().OwnerName, Is.EqualTo("TestContributor"));
         Assert.That(decoded.History, Is.EqualTo(view.History));
+        Assert.That(decoded.History.Single().BalanceAfter, Is.EqualTo(3000000000L));
         Assert.That(decoded.Awards.Single().Approvals, Is.EqualTo(new[] { viewer }));
         Assert.That(decoded.Audit, Is.EqualTo(view.Audit));
         Assert.That(decoded.Jobs, Is.EquivalentTo(view.Jobs));

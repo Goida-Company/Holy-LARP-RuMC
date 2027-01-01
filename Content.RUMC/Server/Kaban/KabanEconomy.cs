@@ -258,10 +258,12 @@ public static partial class KabanEconomy
         };
         if (IsPriority(product.Id))
         {
-            Require(await db.Set<KabanToken>().CountAsync(t => t.UserId == policy.Actor && t.Status != "spent" && t.Expires > now) < 30,
-                "cmu-kaban-inventory-limit");
             var pack = product.Id.StartsWith("pack", StringComparison.Ordinal);
-            for (var i = 0; i < (pack ? 3 : 1); i++)
+            var quantity = pack ? 3 : 1;
+            var held = await db.Set<KabanToken>().CountAsync(t =>
+                t.UserId == policy.Actor && t.Status != "spent" && t.Expires > now);
+            Require(held <= 30 - quantity, "cmu-kaban-inventory-limit");
+            for (var i = 0; i < quantity; i++)
                 db.Add(new KabanToken
                 {
                     Id = Guid.NewGuid(), UserId = policy.Actor, PurchaseId = purchase.Id,

@@ -184,8 +184,6 @@
         amount: 20
     - name: Glasses & Goggles
       entries:
-      - id: RuMCUPPNightVisionRed
-        amount: 6
       - id: AU14GogglesM1A1ClearBallistic
         amount: 25
       - id: AU14GogglesM1A1Ballistic

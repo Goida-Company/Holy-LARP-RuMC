@@ -58,6 +58,10 @@ public sealed partial class KabanEconomyTests(bool postgres)
             _file = Path.Combine(Path.GetTempPath(), "kaban_test_" + Guid.NewGuid().ToString("N") + ".db");
             _connection = new SqliteConnectionStringBuilder { DataSource = _file, Pooling = false, DefaultTimeout = 10 }.ConnectionString;
         }
+        // The migration test seeds its own historical schema on the same disposable database.
+        if (TestContext.CurrentContext.Test.MethodName == nameof(UpgradeAndDowngradeTouchOnlyOwnedTablesAndPreserveExistingAccounts))
+            return;
+
         await using var db = Open();
         await db.Database.MigrateAsync();
         foreach (var user in new[] { _user, _manager, _senior })
@@ -353,6 +357,16 @@ public sealed partial class KabanEconomyTests(bool postgres)
         }
 
         await using var db = Open();
+        // Exercise only the three Kaban Down migrations. Later questionnaire migrations are intentionally
+        // irreversible, and the historical player table predates cmu_playtime_hidden.
+        var migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync("20261024174052_KabanVoiceClaims");
+        foreach (var user in new[] { _user, _manager, _senior })
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"INSERT INTO player (user_id, first_seen_time, last_seen_time, last_seen_address, last_seen_user_name) VALUES ({user}, {Now}, {Now}, inet '127.0.0.1', {UserName(user)})");
+        }
+        db.Add(new KabanWallet { UserId = _user, Balance = 1000, Earned = 1000 });
         var preferences = new Preference { UserId = _user, AdminOOCColor = "#123456", SelectedCharacterSlot = 0 };
         preferences.Profiles.Add(new Profile
         {
@@ -362,23 +376,23 @@ public sealed partial class KabanEconomyTests(bool postgres)
         });
         db.Preference.Add(preferences);
         await db.SaveChangesAsync();
-        var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync("20261015000000_ProfileGearFlavorText");
-        Assert.That((await db.Preference.SingleAsync()).AdminOOCColor, Is.EqualTo("#123456"));
+        db.ChangeTracker.Clear();
+        Assert.That((await db.Set<KabanWallet>().SingleAsync()).Balance, Is.EqualTo(1000));
+        await migrator.MigrateAsync("20261024000000_YautjaClanHall");
+        Assert.That((await db.Preference.AsNoTracking().SingleAsync()).AdminOOCColor, Is.EqualTo("#123456"));
+        Assert.That((await db.Database.GetAppliedMigrationsAsync()).Last(), Is.EqualTo("20261024000000_YautjaClanHall"));
         await migrator.MigrateAsync();
         Assert.That((await db.Preference.SingleAsync()).UserId, Is.EqualTo(_user));
         Assert.That((await db.Profile.SingleAsync()).FlavorText, Is.EqualTo("Preserved description"));
         Assert.That(await db.Player.CountAsync(), Is.EqualTo(3));
         Assert.That(await db.Set<KabanWallet>().CountAsync(), Is.Zero);
+        Assert.That(await db.Database.GetPendingMigrationsAsync(), Is.Empty);
         Assert.That(db.Database.HasPendingModelChanges(), Is.False);
     }
 
     // SQLite can't revert CM14 column drops
     private async Task UpgradeFromOldSqliteSchemaPreservesExistingAccounts()
     {
-        foreach (var path in new[] { _file, _file + "-wal", _file + "-shm" })
-            File.Delete(path);
-
         await using (var old = Open())
         {
             await old.GetService<IMigrator>().MigrateAsync("20261015000000_ProfileGearFlavorText");
@@ -610,8 +624,13 @@ public sealed partial class KabanEconomyTests(bool postgres)
         buy.Text = "Permission document approved by the original voice owner.";
         await Execute(buy);
         await Execute(buy, Policy() with { VoiceAvailable = false });
-        Assert.ThrowsAsync<KabanDenied>(() => Execute(new KabanRequest { Action = KabanAction.ApproveVoice, Target = _user, Text = buy.Category }));
-        var approve = new KabanRequest { Action = KabanAction.ApproveVoice, Target = _user, Text = buy.Category };
+        var approve = new KabanRequest
+        {
+            Action = KabanAction.ApproveVoice, Target = _user, Item = buy.Operation, Text = buy.Category,
+        };
+        Assert.ThrowsAsync<KabanDenied>(() => Execute(approve));
+        Assert.ThrowsAsync<KabanDenied>(() => Execute(approve, Policy(_manager, true)));
+        approve.Confirmed = true;
         await Execute(approve, Policy(_manager, true));
         await Execute(approve, Policy(_manager, true) with { VoiceVerified = false });
         var second = Buy("voice", 600);
@@ -627,7 +646,7 @@ public sealed partial class KabanEconomyTests(bool postgres)
         first.Category = "first_model";
         first.Text = "Permission document approved by the original voice owner.";
         await Execute(first);
-        var refund = new KabanRequest { Action = KabanAction.RejectPrivilege, Target = _user, Product = "voice" };
+        var refund = RecoveryRequest(first, "pending", KabanAction.RejectPrivilege);
         await Execute(refund, Policy(_manager, true));
         await Execute(refund, Policy(_manager, true));
         var replacement = Buy("voice", 600);
@@ -654,7 +673,8 @@ public sealed partial class KabanEconomyTests(bool postgres)
         Assert.That((await db.Set<KabanWallet>().SingleAsync()).Balance, Is.EqualTo(1000));
         Assert.That((await db.Set<KabanWallet>().SingleAsync()).Earned, Is.EqualTo(1000));
         Assert.ThrowsAsync<KabanDenied>(() => Execute(new KabanRequest { Action = KabanAction.ApproveVoice,
-            Target = _user, Text = request.Category }, Policy(_manager, true) with { VoiceVerified = false }));
+            Target = _user, Item = request.Operation, Text = request.Category, Confirmed = true },
+            Policy(_manager, true) with { VoiceVerified = false }));
     }
 
     [Test]

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Content.Shared._RuCM.Kaban;
+using Content.Shared.Corvax.TTS;
 using Robust.Client.UserInterface.Controls;
 using Robust.Shared.Localization;
 
@@ -80,7 +81,7 @@ public sealed partial class KabanWindow
             var note = reason["manager-adjustment:".Length..];
             return L("history-manager-adjustment") + (note.Length > 0 ? ": " + note : "");
         }
-        if (reason is "voice-special-grant" or "force-refund" or "privilege-refund")
+        if (reason is "voice-special-grant" or "force-refund" or "privilege-refund" or "token-refund")
             return L("history-" + reason);
         if (reason.StartsWith("purchase:", StringComparison.Ordinal))
             return L("product-" + reason[9..]);
@@ -95,7 +96,7 @@ public sealed partial class KabanWindow
 
     private void RenderAccount()
     {
-        if (_section != "priorities") Heading(_page, L(_section));
+        if (_section is not ("priorities" or "admin")) Heading(_page, L(_section));
         switch (_section)
         {
             case "wallet":
@@ -119,7 +120,6 @@ public sealed partial class KabanWindow
                 RenderTransactions(_view.History.Take(3));
                 break;
             case "inventory":
-                // Management snapshots include other accounts' privilege requests.
                 var owned = _view.Items.Where(i => i.Kind == "token"
                     || i.Kind is "voice" or "discord" && i.Id == _view.Viewer).ToArray();
                 if (owned.Length == 0)
@@ -240,39 +240,6 @@ public sealed partial class KabanWindow
             Text(Card(_page), L(_view.History.Count == 0 ? "account-empty-history" : "history-filter-empty"));
     }
 
-    private void Admin()
-    {
-        AdjustBalance();
-        Text(Card(_page), L("admin-rules"));
-        var accounts = Card(_page, L("wallet"));
-        foreach (var wallet in _view.Wallets)
-            Text(accounts, Account(wallet.UserId) + " · " + Loc.GetString("cmu-kaban-balance",
-                ("balance", wallet.Balance), ("earned", wallet.Earned)));
-        foreach (var item in _view.Items.Where(i => i.Kind is "voice" or "discord" && i.Status == "pending"))
-        {
-            var request = Card(_page, Account(item.Id), L("kind-" + item.Kind));
-            Text(request, item.Description);
-            if (item.Detail.Length > 0)
-                Text(request, item.Detail);
-            if (item.Kind == "voice")
-                Button(request, L("approve-voice"), () => Submit(new KabanRequest
-                    { Action = KabanAction.ApproveVoice, Target = item.Id, Text = item.Description }), primary: true);
-            if (item.Kind == "discord")
-                Button(request, L("approve-discord"), () => Submit(new KabanRequest
-                    { Action = KabanAction.ApproveDiscord, Target = item.Id }), primary: true);
-            Button(request, L("reject-refund"), () => Submit(new KabanRequest
-                { Action = KabanAction.RejectPrivilege, Target = item.Id, Product = item.Kind }));
-        }
-        if (_view.Senior)
-            SeniorAdmin();
-        var auditLog = Card(_page, L("audit"));
-        foreach (var audit in _view.Audit)
-        {
-            Text(auditLog, Date(audit.At) + " · " + audit.Description);
-            Text(auditLog, audit.Id.ToString());
-        }
-    }
-
     // CMU14 Begin: confirmations belong to the displayed values, never to the saved drafts.
     private void ClearAdminDraft(KabanAction action)
     {
@@ -341,16 +308,25 @@ public sealed partial class KabanWindow
 
     private void AdjustBalance()
     {
-        var form = Card(_page, L("adjust-title"), L("adjust-help"));
+        var form = Card(_page, L("adjust-title"));
         form.SeparationOverride = 6;
-        var target = DraftInput(form, "adjust/ckey", L("adjust-ckey"));
+        Text(form, L("adjust-ckey"));
+        var recipient = Row();
+        form.AddChild(recipient);
+        var target = Input(recipient, L("adjust-ckey"));
+        target.Text = _accountDrafts.GetValueOrDefault("adjust/ckey", "");
+        target.OnTextChanged += _ => _accountDrafts["adjust/ckey"] = target.Text;
         target.Name = "AdjustBalanceTarget";
         var accounts = _view.Accounts.Values.Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(name => name).ToArray();
-        var select = new OptionButton { Name = "AdjustBalanceAccount", HorizontalExpand = true, MinHeight = 34 };
+        var select = new OptionButton
+        {
+            Name = "AdjustBalanceAccount", HorizontalExpand = true, MinHeight = 34,
+            MaxWidth = 225, Filterable = true, RectClipContent = true,
+        };
         select.AddItem(L("select-account"), 0);
         for (var i = 0; i < accounts.Length; i++) select.AddItem(accounts[i], i + 1);
         select.OnItemSelected += e => target.SetText(e.Id == 0 ? "" : accounts[e.Id - 1], invokeEvent: true);
-        form.AddChild(select);
+        recipient.AddChild(select);
         var delta = DraftInput(form, "adjust/delta", L("adjust-amount"));
         delta.Name = "AdjustBalanceDelta";
         var reason = DraftInput(form, "adjust/reason", L("adjust-reason"));
@@ -392,30 +368,36 @@ public sealed partial class KabanWindow
         RefreshPreview();
     }
 
-    private void SeniorAdmin()
+    private void GrantVoice()
     {
         var voice = Card(_page, L("kind-voice"), L("special-voice"));
         var voiceTarget = AccountInput(voice, "grant");
         var speaker = DraftInput(voice, "grant/speaker", L("speaker-id"));
         var consent = DraftInput(voice, "grant/consent", L("consent"));
-        var grantConfirmed = AdminConfirmation(voice, "GrantVoiceConfirm", L("confirm-admin"));
+        var grantConfirmed = AdminConfirmation(voice, "GrantVoiceConfirm", L("manage-voice-consent"));
         var grant = Button(voice, L("grant-voice"), () =>
         {
-            if (grantConfirmed.Pressed && Guid.TryParse(voiceTarget.Text, out var id))
+            if (grantConfirmed.Pressed && !grantConfirmed.Disabled && Guid.TryParse(voiceTarget.Text, out var id))
                 Submit(new KabanRequest { Action = KabanAction.GrantVoice, Target = id,
                     Category = speaker.Text, Text = consent.Text, Confirmed = true });
         });
         void ResetGrant()
         {
             grantConfirmed.Pressed = false;
+            grantConfirmed.Disabled = !Guid.TryParse(voiceTarget.Text, out var user) || user == Guid.Empty
+                || user == _view.Viewer || !CustomTTSVoice.IsValidSpeakerName(speaker.Text)
+                || consent.Text.Trim().Length < 20 || consent.Text.Length > 2000;
             grant.Disabled = true;
         }
         voiceTarget.OnTextChanged += _ => ResetGrant();
         speaker.OnTextChanged += _ => ResetGrant();
         consent.OnTextChanged += _ => ResetGrant();
-        grantConfirmed.OnToggled += e => grant.Disabled = !e.Pressed;
+        grantConfirmed.OnToggled += e => grant.Disabled = !e.Pressed || grantConfirmed.Disabled;
         ResetGrant();
+    }
 
+    private void ProductSettings()
+    {
         var settings = Card(_page, L("product-settings"));
         if (_view.Products.Count == 0)
             return;

@@ -226,6 +226,16 @@ public sealed partial class KabanWindow : DefaultWindow
     public void Update(KabanState view)
     {
         QualifyJobNames(view);
+        if (_view.Manager && !view.Manager || _view.Senior && !view.Senior)
+        {
+            ClearAdminDraft(KabanAction.CorrectBalance);
+            ClearAdminDraft(KabanAction.SetProduct);
+            ClearAdminDraft(KabanAction.GrantVoice);
+            _settingsProduct = null;
+            _adminTab = "balance";
+            if (_section == "admin" && !view.Manager)
+                _section = "wallet";
+        }
         _view = view;
         if (_pending != null && view.Response == _pending.Operation
             && view.Result is not ("cmu-kaban-storage-unavailable" or "cmu-kaban-busy"))
@@ -266,6 +276,8 @@ public sealed partial class KabanWindow : DefaultWindow
     private void Navigate(string section)
     {
         _section = section;
+        if (section == "admin")
+            _adminTab = "balance";
         _feedbackPanel.Visible = false;
         _checkout = null;
         Render();

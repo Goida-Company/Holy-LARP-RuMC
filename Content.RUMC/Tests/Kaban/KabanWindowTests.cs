@@ -24,6 +24,7 @@ public sealed class KabanWindowTests : GameTest
         {
             CheckStore();
             CheckManager();
+            CheckResolutions();
             CheckHistory();
         });
     }
@@ -138,6 +139,7 @@ public sealed class KabanWindowTests : GameTest
 
         window.Update(view);
         Click(window, "Nav-admin");
+        Click(window, "Admin-settings");
         Assert.That(Find<LineEdit>(window, "ProductSettingsPrice").Text, Is.EqualTo("60"));
         Assert.That(Find<CheckBox>(window, "ProductSettingsDisabled").Pressed, Is.True);
         Edit(window, "ProductSettingsPrice", "75");
@@ -149,7 +151,12 @@ public sealed class KabanWindowTests : GameTest
         Assert.That(Find<CheckBox>(window, "ProductSettingsConfirm").Pressed, Is.False);
         Assert.That(Find<Button>(window, "ProductSettingsSave").Disabled, Is.True);
 
-        Edit(window, "AdjustBalanceTarget", "Bravo");
+        Click(window, "Admin-wallets");
+        Edit(window, "ManagerSearch", "missing");
+        Assert.That(Descendants(window).Any(c => c.Name == "Adjust-" + target), Is.False);
+        Edit(window, "ManagerSearch", "BRAVO");
+        Click(window, "Adjust-" + target);
+        Assert.That(Find<LineEdit>(window, "AdjustBalanceTarget").Text, Is.EqualTo("Bravo"));
         Edit(window, "AdjustBalanceDelta", "-101");
         Assert.That(Find<CheckBox>(window, "AdjustBalanceConfirm").Disabled, Is.True);
         Edit(window, "AdjustBalanceDelta", "-10");
@@ -173,6 +180,100 @@ public sealed class KabanWindowTests : GameTest
         Assert.That(Find<CheckBox>(window, "AdjustBalanceConfirm").Pressed, Is.False);
         Assert.That(Find<Button>(window, "AdjustBalanceSubmit").Disabled, Is.True);
         Assert.That(sent, Has.Count.EqualTo(1));
+    }
+
+    private static void CheckResolutions()
+    {
+        var sent = new List<KabanRequest>();
+        using var window = new KabanWindow(sent.Add);
+        var user = Guid.NewGuid();
+        var role = Guid.NewGuid();
+        var voice = Guid.NewGuid();
+        var locked = Guid.NewGuid();
+        var now = DateTime.UtcNow.Ticks;
+        var view = new KabanState
+        {
+            Viewer = Guid.NewGuid(),
+            Manager = true,
+            DiscordReady = true,
+            Accounts = new() { [user] = "Bravo" },
+            Products = [new("discord", 300, true, ""), new("voice", 600, true, "")],
+            Cases =
+            [
+                new(role, user, "discord", 300, now, "failed", "Bravo #445566", "", true, true, true, false, 1, "name"),
+                new(voice, user, "voice", 0, now, "pending", "pilot_01", "Permission was verified.", false, true, false, true),
+                new(locked, user, "mode", 350, now, "applying", "FoF", "", false, false, false, false),
+            ],
+            CaseCount = 3,
+            Audit = [new(role, now, "", -300, Actor: user, Target: user, Action: "Purchase", Product: "discord")],
+        };
+        void Reply(string result)
+        {
+            view.Response = sent.Last().Operation;
+            view.Result = result;
+            window.Update(view);
+        }
+
+        window.Update(view);
+        Click(window, "Nav-admin");
+        Assert.That(Descendants(window).Any(c => c.Name == "Admin-settings"), Is.False);
+        Click(window, "Admin-audit");
+        Edit(window, "ManagerSearch", "missing");
+        Assert.That(Descendants(window).Any(c => c.Name == "Audit-" + role), Is.False);
+        Edit(window, "ManagerSearch", role.ToString());
+        Assert.That(Descendants(window).Any(c => c.Name == "Audit-" + role), Is.True);
+
+        Click(window, "Admin-requests");
+        Assert.That(Descendants(window).Any(c => c.Name == "RefundPurchase-" + locked), Is.False);
+        Click(window, "RefundPurchase-" + role);
+        Edit(window, "CaseReason", "Invalid\nreason");
+        Assert.That(Find<LineEdit>(window, "CaseReason").Text, Is.Empty);
+        Edit(window, "CaseReason", "ab");
+        Assert.That(Find<CheckBox>(window, "CaseConfirm").Disabled, Is.True);
+        Edit(window, "CaseReason", "Refund");
+        Click(window, "CaseConfirm");
+        Edit(window, "CaseReason", "  Duplicate name  ");
+        Assert.That(Find<CheckBox>(window, "CaseConfirm").Pressed, Is.False);
+        Assert.That(Find<Button>(window, "CaseSubmit").Disabled, Is.True);
+        Click(window, "CaseConfirm");
+        Click(window, "CaseSubmit");
+        var refund = sent.Single();
+        Assert.That(refund.Action, Is.EqualTo(KabanAction.RefundPurchase));
+        Assert.That(refund.Target, Is.EqualTo(user));
+        Assert.That(refund.Item, Is.EqualTo(role));
+        Assert.That(refund.Amount, Is.EqualTo(300));
+        Assert.That(refund.Category, Is.EqualTo("failed"));
+        Assert.That(refund.Product, Is.EqualTo("discord"));
+        Assert.That(refund.Text, Is.EqualTo("Duplicate name"));
+        Assert.That(refund.Confirmed, Is.True);
+        Reply("cmu-kaban-case-changed");
+
+        Click(window, "RetryDiscord-" + role);
+        Assert.That(Find<Button>(window, "CaseSubmit").Disabled, Is.True);
+        Edit(window, "CaseReason", "Name released");
+        Click(window, "CaseConfirm");
+        Click(window, "CaseSubmit");
+        Assert.That(sent.Last().Action, Is.EqualTo(KabanAction.RetryDiscord));
+        Assert.That(sent.Last().Item, Is.EqualTo(role));
+        Assert.That(sent.Last().Operation, Is.Not.EqualTo(refund.Operation));
+        Reply("cmu-kaban-ok");
+
+        Click(window, "ApproveVoice-" + voice);
+        Assert.That(Find<Button>(window, "CaseSubmit").Disabled, Is.True);
+        Click(window, "CaseConfirm");
+        Click(window, "CaseSubmit");
+        Assert.That(sent.Last().Action, Is.EqualTo(KabanAction.ApproveVoice));
+        Assert.That(sent.Last().Item, Is.EqualTo(voice));
+        Assert.That(sent.Last().Text, Is.EqualTo("pilot_01"));
+        Reply("cmu-kaban-ok");
+
+        Edit(window, "CasesSearch", " Bravo ");
+        Click(window, "Cases-attention");
+        Assert.That(sent.Last().Action, Is.EqualTo(KabanAction.Refresh));
+        Assert.That(sent.Last().Product, Is.EqualTo("cases"));
+        Assert.That(sent.Last().Category, Is.EqualTo("attention"));
+        Assert.That(sent.Last().Text, Is.EqualTo("Bravo"));
+        Assert.That(sent, Has.Count.EqualTo(4));
     }
 
     private static void Click(KabanWindow window, string name)

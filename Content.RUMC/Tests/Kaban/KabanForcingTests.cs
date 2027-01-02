@@ -6,7 +6,7 @@ using Content.Server.Database;
 using Content.Shared._RuCM.Kaban;
 using Microsoft.EntityFrameworkCore;
 
-namespace Content.IntegrationTests._RuCM.Kaban;
+namespace Content.IntegrationTests._RuMC14.Kaban;
 
 public sealed partial class KabanEconomyTests
 {

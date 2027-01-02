@@ -25,7 +25,7 @@ using Robust.Shared.Input;
 using Robust.Shared.Map;
 using Robust.Shared.Maths;
 
-namespace Content.IntegrationTests._RuCM.Kaban;
+namespace Content.IntegrationTests._RuMC14.Kaban;
 
 [TestFixture, NonParallelizable]
 public sealed class KabanRoundForcingTests : GameTest
